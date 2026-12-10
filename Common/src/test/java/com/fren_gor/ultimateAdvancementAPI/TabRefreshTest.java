@@ -50,11 +50,59 @@ public class TabRefreshTest {
   SENT.clear();com.fren_gor.ultimateAdvancementAPI.nms.mocked1_17_R1.packets.PacketPlayOutAdvancementsWrapper_mocked1_17_R1.FAIL_PROGRESS=false;
  }
  private Field field(String name)throws ReflectiveOperationException{Field f=AdvancementTab.class.getDeclaredField(name);f.setAccessible(true);return f;}
- private void refresh(){try{
- Object manager=field("updateManager").get(tab);
- var schedule=manager.getClass().getDeclaredMethod("schedule",TeamProgression.class);schedule.setAccessible(true);schedule.invoke(manager,team);
- scheduled.remove(0).run();
- }catch(ReflectiveOperationException e){throw new AssertionError(e);}}
+ private void schedule(TeamProgression progression) throws ReflectiveOperationException {
+  Object manager = field("updateManager").get(tab);
+  var method = manager.getClass().getDeclaredMethod("schedule", TeamProgression.class);
+  method.setAccessible(true);
+  method.invoke(manager, progression);
+ }
+
+ private void refresh() {
+  try {
+   schedule(team);
+   scheduled.remove(0).run();
+  } catch (ReflectiveOperationException e) {
+   throw new AssertionError(e);
+  }
+ }
+
+ @Test public void unloadedTeamDoesNotBlockOtherTeamsOrFutureUpdates() throws Exception {
+  TeamProgression disconnected = mock(TeamProgression.class);
+  when(disconnected.isValid()).thenReturn(true);
+  Advancement advancement = (Advancement) ((Map<?, ?>) field("advancements").get(tab))
+   .values().iterator().next();
+  doThrow(new IllegalArgumentException("Invalid TeamProgression."))
+   .when(advancement).onUpdate(eq(disconnected), anyMap());
+
+  schedule(disconnected);
+  schedule(team);
+  when(disconnected.isValid()).thenReturn(false);
+  scheduled.remove(0).run();
+  assertTrue(SENT.contains("definitions"));
+
+  SENT.clear();
+  progress = 1;
+  refresh();
+  assertEquals(List.of("progress"), SENT);
+ }
+
+ @Test public void teamUnloadedDuringVisibilityCheckDoesNotBlockFutureUpdates() throws Exception {
+  TeamProgression disconnected = mock(TeamProgression.class);
+  when(disconnected.isValid()).thenReturn(true);
+  Advancement advancement = (Advancement) ((Map<?, ?>) field("advancements").get(tab))
+   .values().iterator().next();
+  doAnswer(invocation -> {
+   when(disconnected.isValid()).thenReturn(false);
+   throw new IllegalArgumentException("Invalid TeamProgression.");
+  }).when(advancement).onUpdate(eq(disconnected), anyMap());
+
+  schedule(disconnected);
+  scheduled.remove(0).run();
+  assertTrue(SENT.isEmpty());
+
+  refresh();
+  assertTrue(SENT.contains("definitions"));
+ }
  @After public void close(){if(bukkit!=null)bukkit.close();}
  @Test public void ordinaryProgressNeverRemovesOrSelectsAnotherTab(){
   refresh();SENT.clear();progress=1;refresh();assertEquals(List.of("progress"),SENT);
