@@ -847,14 +847,30 @@ public final class AdvancementTab {
 
         @Override
         public void run() {
+            // A callback may queue another update. Detach this batch before
+            // running it so an aborted batch cannot leave the tab scheduled forever.
+            final List<TeamProgression> batch = List.copyOf(advsToUpdate);
+            advsToUpdate.clear();
+            task = null;
+            scheduled = false;
+
             // Keep additional space for advancements that might be added by Advancement#onUpdate
             final int best = advancements.size() + 16;
             final Map<AdvancementWrapper, Integer> advs = Maps.newHashMapWithExpectedSize(best);
 
-            for (TeamProgression pro : advsToUpdate) {
-                for (Advancement advancement : advancements.values()) {
-                    advancement.onUpdate(pro, advs);
+            for (TeamProgression pro : batch) {
+                // Players can disconnect and unload their team after scheduling.
+                if (!pro.isValid()) continue;
+                advs.clear();
+                try {
+                    for (Advancement advancement : advancements.values()) {
+                        advancement.onUpdate(pro, advs);
+                    }
+                } catch (IllegalArgumentException ex) {
+                    if (pro.isValid()) throw ex;
+                    continue;
                 }
+                if (!pro.isValid()) continue;
 
                 // Minecraft removes descendants recursively. Retain only the highest
                 // sent ancestors, so refresh, hide and dispose do not remove children twice.
@@ -901,12 +917,7 @@ public final class AdvancementTab {
                         thisTab.sendTo(player);
                     }
                 });
-
-                advs.clear();
             }
-            task = null;
-            advsToUpdate.clear();
-            scheduled = false;
         }
     }
 }
